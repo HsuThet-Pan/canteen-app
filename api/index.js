@@ -26,6 +26,7 @@ async function setup() {
   await sql`create table if not exists orders (id serial primary key, student_id text not null references users(id), qr_key text not null unique, pay_with text not null check (pay_with in ('cash','points')), total int not null, status text not null default 'Waiting' check (status in ('Waiting','Collected','Cancelled')), earned int not null default 0, created_at timestamptz not null default now())`;
   await sql`create table if not exists order_items (order_id int not null references orders(id) on delete cascade, menu_id int not null references menu(id), qty int not null check (qty > 0), primary key (order_id, menu_id))`;
   await sql`create table if not exists point_log (id serial primary key, user_id text not null references users(id), delta int not null, note text not null, created_at timestamptz not null default now())`;
+  await sql`alter table menu add column if not exists image text`;
   for (const [name, price, drink] of MENU) await sql`insert into menu (name, price, is_drink) values (${name}, ${price}, ${drink}) on conflict (name) do nothing`;
   for (const [id, name, points] of [['STU-001','Aye Aye',5000],['STU-002','Min Thu',1500],['STU-003','Su Su',0]])
     await sql`insert into users (id, name, password_hash, points) values (${id}, ${name}, ${hashPassword('student123')}, ${points}) on conflict (id) do nothing`;
@@ -37,7 +38,7 @@ async function state(who) {
   const [users, menu, orders, lines, log] = await Promise.all([
     admin ? sql`select id, name, points from users where role = 'student' order by id`
           : sql`select id, name, points from users where id = ${who}`,
-    sql`select id, name, price, is_drink, available from menu order by id`,
+    sql`select id, name, price, is_drink, available, md5(image) as ver from menu order by id`,
     admin ? sql`select * from orders order by id desc limit 500`
           : sql`select * from orders where student_id = ${who} order by id desc limit 50`,
     admin ? sql`select * from order_items`
@@ -48,11 +49,17 @@ async function state(who) {
   const index = new Map(menu.map((m, i) => [m.id, i]));
   return {
     students: Object.fromEntries(users.map((u) => [u.id, { name: u.name, points: u.points }])),
-    menu: menu.map((m) => ({ name: m.name, price: m.price, drink: m.is_drink, on: m.available })),
+    menu: menu.map((m) => ({ name: m.name, price: m.price, drink: m.is_drink, on: m.available,
+      img: m.ver ? `/api?img=${m.id}&v=${m.ver}` : null })),
     orders: orders.map((o) => ({ no: o.id, key: o.qr_key, sid: o.student_id, pay: o.pay_with, total: o.total, status: o.status, earned: o.earned,
       items: lines.filter((l) => l.order_id === o.id).map((l) => ({ i: index.get(l.menu_id), q: l.qty })) })),
     log: log.map((l) => ({ id: l.user_id, delta: l.delta, text: l.note, at: l.created_at })),
   };
+}
+
+// Photos arrive already resized by the browser, as JPEG data URLs.
+function checkImage(image) {
+  if (typeof image !== 'string' || image.length > 300000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image)) throw new Fail('Choose a photo for the item.');
 }
 
 const actions = {
@@ -122,6 +129,27 @@ const actions = {
     return '';
   },
 
+  async addItem(who, { name, price, drink, image }) {
+    if (who !== 'admin') throw new Fail('Staff only.', 403);
+    name = String(name || '').trim();
+    if (!name || name.length > 40) throw new Fail('Enter an item name of up to 40 characters.');
+    if (!Number.isInteger(price) || price < 1 || price > 1000000) throw new Fail('Enter the price as a whole number.');
+    checkImage(image);
+    const made = await sql`insert into menu (name, price, is_drink, image)
+      select ${name}::text, ${price}::int, ${!!drink}::boolean, ${image}::text where not exists (select 1 from menu where lower(name) = lower(${name}::text))
+      on conflict (name) do nothing returning id`;
+    if (!made.length) throw new Fail('That item is already on the menu.');
+    return `${name} added to the menu.`;
+  },
+
+  async setImage(who, { name, image }) {
+    if (who !== 'admin') throw new Fail('Staff only.', 403);
+    checkImage(image);
+    const done = await sql`update menu set image = ${image}::text where name = ${name} returning id`;
+    if (!done.length) throw new Fail('That item was not found.');
+    return `Photo updated for ${name}.`;
+  },
+
   async load() { return ''; },
 };
 
@@ -149,11 +177,20 @@ async function signIn({ action, uid, pw, name, as }) {
 
 export default async function handler(req, res) {
   try {
-    if (req.method !== 'POST') throw new Fail('Use POST.', 405);
+    if (req.method !== 'POST' && req.method !== 'GET') throw new Fail('Use POST.', 405);
     if (!process.env.DATABASE_URL) throw new Fail('DATABASE_URL is not set in Vercel.', 500);
     sql ||= neon(process.env.DATABASE_URL);
     ready ||= setup().catch((e) => { ready = null; throw e; });
     await ready;
+    if (req.method === 'GET') {
+      // Menu photos: /api?img=12
+      const id = Number(new URL(req.url, 'http://x').searchParams.get('img'));
+      const [item] = Number.isInteger(id) && id > 0 && id < 2e9 ? await sql`select image from menu where id = ${id}` : [];
+      if (!item?.image) throw new Fail('No photo.', 404);
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.status(200).end(Buffer.from(item.image.split(',')[1], 'base64'));
+    }
     const body = req.body || {};
     if (body.action === 'login' || body.action === 'register') {
       const who = await signIn(body);
