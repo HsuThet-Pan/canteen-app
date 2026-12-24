@@ -32,8 +32,7 @@ function authView(){
  <label>Password<input id="pw" type="password" required minlength="6" autocomplete="${reg?'new-password':'current-password'}"></label>
  <button class="primary">${adm?'Sign in to dashboard':reg?'Create account':'Sign in'}</button>
  ${adm?'':btn(signup?'I already have an account':'Create a student account','mode','')}</form>
- <p class="muted">Demo login: ${adm?'admin / admin123':'STU-001 / student123'}</p></div>`;
-}
+ 
 function dashView(){
  const done=S.orders.filter(o=>o.status==='Collected'), waiting=S.orders.filter(o=>o.status==='Waiting');
  const sum=(l,f)=>l.reduce((t,o)=>t+f(o),0), cups=sum(done,o=>o.earned/REWARD);
