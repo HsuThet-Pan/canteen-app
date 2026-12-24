@@ -4,7 +4,7 @@ const MENU=[['Dimsum',4000,0],['Hamburger',4500,0],['Fishcake',3500,0],['Tteokbo
 const $=id=>document.getElementById(id);
 const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
 async function hash(id,pass){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id+':'+pass));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
-let S, session=store(KEY+'-session'), tab, cart={}, note='', bad=false, stream=null, signup=false;
+let S, session=store(KEY+'-session'), tab, cart={}, note='', bad=false, stream=null, signup=false, loginAs='student';
 
 async function seed(){
  const students={};
@@ -24,13 +24,24 @@ const slug=s=>s.toLowerCase().replace(/ /g,'-');
 const payload=o=>'CR2'+JSON.stringify([o.key,o.sid,o.pay,o.items.map(i=>[i.i,i.q])]);
 
 function authView(){
- return `<form id="${signup?'register':'login'}"><h2>${signup?'Create student account':'Sign in'}</h2>
- ${signup?'<label>Your name<input id="name" required maxlength="40" autocomplete="name"></label>':''}
- <label>Student ID${signup?'':' or admin username'}<input id="uid" required autocomplete="username"></label>
- <label>Password<input id="pw" type="password" required minlength="6" autocomplete="${signup?'new-password':'current-password'}"></label>
- <button class="primary">${signup?'Create account':'Sign in'}</button>
- ${btn(signup?'I already have an account':'Create a student account','mode','')}</form>
- <p class="muted">Demo logins: STU-001 / student123, or admin / admin123.</p>`;
+ const adm=loginAs==='admin', reg=signup&&!adm;
+ return `<div class="auth"><div class="toggle" role="group" aria-label="Choose account type">${[['student','Student'],['admin','Admin']].map(([v,l])=>btn(l,'as',v,'',`aria-pressed="${loginAs===v}"`)).join('')}</div>
+ <form id="${reg?'register':'login'}" class="panel ${adm?'admin-form':''}"><h2>${adm?'Canteen staff sign in':reg?'Create student account':'Student sign in'}</h2>
+ ${reg?'<label>Your name<input id="name" required maxlength="40" autocomplete="name"></label>':''}
+ <label>${adm?'Admin username':'Student ID'}<input id="uid" required autocomplete="username" autocapitalize="${adm?'none':'characters'}" placeholder="${adm?'admin':'STU-001'}"></label>
+ <label>Password<input id="pw" type="password" required minlength="6" autocomplete="${reg?'new-password':'current-password'}"></label>
+ <button class="primary">${adm?'Sign in to dashboard':reg?'Create account':'Sign in'}</button>
+ ${adm?'':btn(signup?'I already have an account':'Create a student account','mode','')}</form>
+ <p class="muted">Demo login: ${adm?'admin / admin123':'STU-001 / student123'}</p></div>`;
+}
+function dashView(){
+ const done=S.orders.filter(o=>o.status==='Collected'), waiting=S.orders.filter(o=>o.status==='Waiting');
+ const sum=(l,f)=>l.reduce((t,o)=>t+f(o),0), cups=sum(done,o=>o.earned/REWARD);
+ const stats=[['Waiting orders',waiting.length],['Plastic cups saved',cups],['Cash sales (MMK)',sum(done.filter(o=>o.pay==='cash'),o=>o.total)],['Points issued',cups*REWARD],['Points redeemed',sum(done.filter(o=>o.pay==='points'),o=>o.total)],['Students',Object.keys(S.students).length]];
+ return `<div class="stats">${stats.map(([l,v])=>`<div class="panel"><p class="muted">${l}</p><p class="points">${n(v)}</p></div>`).join('')}</div>
+ ${btn('Scan a student QR','tab','Scan','primary wide')}
+ <div class="panel"><h2>Waiting orders</h2>${waiting.length?waiting.map(o=>`<div class="row between line"><span>#${o.no} · ${esc(S.students[o.sid].name)}<br><span class="muted">${items(o)}</span></span><b>${n(o.total)}</b></div>`).join(''):'<p class="muted">No orders are waiting.</p>'}</div>
+ <div class="panel"><h2>Students</h2>${Object.entries(S.students).map(([id,v])=>`<div class="row between line"><span>${esc(v.name)}<br><span class="muted">${esc(id)}</span></span><b>${n(v.points)} points</b></div>`).join('')}</div>`+history(true);
 }
 function orderView(){
  const card=(m,i)=>`<div class="panel food"><img src="img/${slug(m.name)}.svg" alt="${esc(m.name)}"><div><h3>${esc(m.name)}</h3><p>${n(m.price)} MMK</p>${m.on?`<div class="row">${btn('−','sub',i,'',`aria-label="Remove one ${esc(m.name)}"`)}<span>${cart[i]||0}</span>${btn('+','add',i,'',`aria-label="Add one ${esc(m.name)}"`)}</div>`:'<p class="muted">Sold out</p>'}</div></div>`;
@@ -57,10 +68,6 @@ function scanView(){
  (w.length?w.map(o=>{const d=o.items.reduce((s,i)=>s+(S.menu[i.i].drink?i.q:0),0);return `<div class="panel" id="o${o.key}"><h3>#${o.no} · ${esc(S.students[o.sid].name)} (${esc(o.sid)})</h3><p>${items(o)}<br>${o.pay==='points'?'Paid with points':`Collect ${n(o.total)} MMK`}</p>
  <label>Drinks served in own bottle <select id="b${o.key}">${Array.from({length:d+1},(_,i)=>`<option>${i}</option>`).join('')}</select></label><div>${btn('Confirm and hand over','confirm',o.key,'primary')}</div></div>`}).join(''):'<div class="panel"><p>No waiting orders.</p></div>');
 }
-function reportView(){
- const done=S.orders.filter(o=>o.status==='Collected'), cups=done.reduce((s,o)=>s+o.earned/REWARD,0), spent=done.filter(o=>o.pay==='points').reduce((s,o)=>s+o.total,0);
- return `<div class="grid">${[['Plastic cups saved',cups],['Points issued',cups*REWARD],['Points redeemed',spent]].map(([a,b])=>`<div class="panel"><p class="muted">${a}</p><p class="points">${n(b)}</p></div>`).join('')}</div>`+history(true);
-}
 const menuView=()=>`<div class="panel"><h2>Menu availability</h2>${S.menu.map((m,i)=>`<div class="row between"><span>${esc(m.name)} · ${n(m.price)} MMK</span>${btn(m.on?'Mark sold out':'Mark available','toggle',i)}</div>`).join('')}</div>`;
 
 function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}const v=$('video');if(v)v.hidden=true}
@@ -68,14 +75,15 @@ function render(){
  stopCam();
  const admin=session===ADMIN.user;
  if(session&&!admin&&!S.students[session])session=null;
- const tabs=!session?[]:admin?['Scan','Menu','Report']:['Order','My QR','Send points','History'];
+ const tabs=!session?[]:admin?['Dashboard','Scan','Menu']:['Order','My QR','Send points','History'];
  if(!tabs.includes(tab))tab=tabs[0];
  $('out').hidden=!session;
  $('theme').textContent=document.documentElement.dataset.theme==='dark'?'Light mode':'Dark mode';
  $('who').innerHTML=session&&!admin?`<div class="panel"><div class="row between"><span>${esc(S.students[session].name)} (${esc(session)})</span><span><span class="points">${n(S.students[session].points)}</span> points</span></div></div>`:admin?'<p><b>Administrator</b></p>':'';
  $('tabs').innerHTML=tabs.map(t=>btn(t,'tab',t,'',`aria-pressed="${tab===t}"`)).join('');
- $('view').innerHTML=!session?authView():{'Order':orderView,'My QR':myOrders,'Send points':transferView,'History':()=>history(false),'Scan':scanView,'Menu':menuView,'Report':reportView}[tab]();
+ $('view').innerHTML=!session?authView():{'Order':orderView,'My QR':myOrders,'Send points':transferView,'History':()=>history(false),'Scan':scanView,'Menu':menuView,'Dashboard':dashView}[tab]();
  $('msg').textContent=note;$('msg').className=bad?'err':'';
+ document.body.classList.toggle('signed-in',!!session);
  document.querySelectorAll('[data-qr]').forEach(el=>{if(window.QRCode)new QRCode(el,{text:el.dataset.qr,width:440,height:440,colorDark:'#000',colorLight:'#fff',correctLevel:QRCode.CorrectLevel.M});else el.textContent='QR library did not load. Use the manual code.'});
 }
 // Reads a scanned code; adds the order if this device has not seen it.
@@ -123,6 +131,7 @@ document.addEventListener('click',e=>{
  if(a==='stop')return stopCam();
  say('');
  if(a==='mode')signup=!signup;
+ if(a==='as'){loginAs=v;signup=false}
  if(a==='tab')tab=v;
  if(a==='add'&&(cart[v]||0)<99)cart[v]=(cart[v]||0)+1;
  if(a==='sub'&&cart[v])cart[v]--;
@@ -150,7 +159,7 @@ document.addEventListener('submit',async e=>{
    else if(S.students[id])say('That student ID already has an account.',1);
    else if(!name)say('Enter your name.',1);
    else{S.students[id]={name,points:0,pass:await hash(id,pw)};session=id;signup=false;save()}
-  }else if(raw.toLowerCase()===ADMIN.user&&pw===ADMIN.pass)session=ADMIN.user;
+  }else if(loginAs==='admin'){if(raw.toLowerCase()===ADMIN.user&&pw===ADMIN.pass){session=ADMIN.user;tab='Dashboard'}else say('Wrong admin username or password.',1)}
   else if(S.students[id]&&S.students[id].pass===await hash(id,pw))session=id;
   else say('Wrong ID or password.',1);
   if(session)store(KEY+'-session',session);
