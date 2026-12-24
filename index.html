@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Canteen bottle rewards</title>
 <style>
 :root{--bg:#fff;--surface:#fff;--ink:#10262b;--muted:#566d72;--line:#cfdedc;--brand:#0b6e69;--on:#fff;--point:#8a5300;--bad:#a3262f;color-scheme:light}
@@ -24,6 +24,26 @@ button:disabled{opacity:.45;cursor:default}:focus-visible{outline:2px solid var(
 .qr{background:#fff;padding:16px;border-radius:6px;width:252px;max-width:100%}.qr img,.qr canvas{width:100%!important;height:auto!important}
 video{width:100%;max-width:420px;border-radius:8px}
 #msg{min-height:22px;font-weight:600;color:var(--brand)}#msg.err{color:var(--bad)}
+button,select,input{min-height:44px;font-size:16px}
+.auth{width:100%;max-width:380px;margin:0 auto;display:flex;flex-direction:column;gap:12px;text-align:center}
+.auth form{text-align:left}
+.toggle{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border:1px solid var(--line);border-radius:999px}
+.toggle button{border:0;border-radius:999px}
+.admin-form{border-top:5px solid var(--brand)!important}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.line{border-top:1px solid var(--line);padding-top:8px;flex-wrap:nowrap}.line>span{min-width:0}
+.wide{width:100%}
+@media(max-width:600px){
+ main{padding:14px 12px}h1{font-size:21px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .food button{min-width:44px}.food .row{justify-content:space-between;flex-wrap:nowrap;gap:4px}
+ .stats{grid-template-columns:repeat(2,minmax(0,1fr))}.points{font-size:26px}
+ #view input:not([type=file]),#view form>button,#view .panel>.row>button.primary,#view .panel>.row>button[data-a="order"]{width:100%}
+ #tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--surface);border-top:1px solid var(--line);padding:8px 8px calc(8px + env(safe-area-inset-bottom));flex-wrap:nowrap;gap:6px}
+ #tabs button{flex:1;padding:6px 4px;font-size:13px}
+ #tabs:empty{display:none}
+ body.signed-in main{padding-bottom:90px}
+}
 </style>
 </head>
 <body>
