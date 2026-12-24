@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canteen bottle rewards</title>
+<style>
+:root{--bg:#fff;--surface:#fff;--ink:#10262b;--muted:#566d72;--line:#cfdedc;--brand:#0b6e69;--on:#fff;--point:#8a5300;--bad:#a3262f;color-scheme:light}
+:root[data-theme="dark"]{--bg:#0d1a1d;--surface:#152529;--ink:#e6f1f0;--muted:#9bb4b6;--line:#2b4247;--brand:#4fc2b8;--on:#06201e;--point:#f2b657;--bad:#ff8f95;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px;display:flex;flex-direction:column;gap:14px}
+h1,h2,h3,p{margin:0}h1{font-size:25px;line-height:1.2}h2{font-size:18px}h3{font-size:15px}
+.muted{color:var(--muted);font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.between{justify-content:space-between}
+.panel,#view>form{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.food{padding:0;overflow:hidden}.food img{width:100%;aspect-ratio:4/3;display:block}.food>div{padding:0 12px 12px;display:flex;flex-direction:column;gap:6px}
+button,select,input{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:8px 12px;max-width:100%}
+label input{width:100%;display:block}
+button{cursor:pointer;font-weight:600}button.primary,button[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:var(--on)}
+button:disabled{opacity:.45;cursor:default}:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.points{font-size:32px;font-weight:700;color:var(--point)}
+.qr{background:#fff;padding:16px;border-radius:6px;width:252px;max-width:100%}.qr img,.qr canvas{width:100%!important;height:auto!important}
+video{width:100%;max-width:420px;border-radius:8px}
+#msg{min-height:22px;font-weight:600;color:var(--brand)}#msg.err{color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+<div class="row between"><div><h1>Canteen bottle rewards</h1><p class="muted">1 point = 1 MMK</p></div><div class="row"><button id="theme"></button><button id="out" hidden>Sign out</button></div></div>
+<div id="who"></div>
+<div class="row" id="tabs"></div>
+<p id="msg" role="status"></p>
+<div id="view" style="display:flex;flex-direction:column;gap:14px"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
