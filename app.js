@@ -1,27 +1,30 @@
-const REWARD=500, KEY='canteen-v2';
-const ADMIN={user:'admin',pass:'admin123'}; // demo only: visible to anyone who opens this file
-const MENU=[['Dimsum',4000,0],['Hamburger',4500,0],['Fishcake',3500,0],['Tteokbokki',4500,0],['Kimbap',4000,0],['Coffee',3500,1],['Tea',3500,1],['Chocolate cloud',4500,1],['Cheese foam tea',4500,1],['Matcha',4500,1],['Juice',3500,1]];
+// Data lives in Neon. This file only shows it and calls /api.
+const REWARD=500, KEY='canteen-v3';
 const $=id=>document.getElementById(id);
 const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
-async function hash(id,pass){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id+':'+pass));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
-let S, session=store(KEY+'-session'), tab, cart={}, note='', bad=false, stream=null, signup=false, loginAs='student';
-
-async function seed(){
- const students={};
- for(const [id,name,points] of [['STU-001','Aye Aye',5000],['STU-002','Min Thu',1500],['STU-003','Su Su',0]]) students[id]={name,points,pass:await hash(id,'student123')};
- return {students,menu:MENU.map(m=>({name:m[0],price:m[1],drink:!!m[2],on:true})),orders:[],log:[],next:1001};
-}
+let S={students:{},menu:[],orders:[],log:[]}, token=store(KEY+'-token'), session=null, tab, cart={}, note='', bad=false, stream=null, signup=false, loginAs='student', busy=false;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const n=v=>v.toLocaleString('en-US');
-const save=()=>store(KEY,S);
 const say=(t,e)=>{note=t;bad=!!e};
-const log=(id,delta,text)=>S.log.unshift({id,delta,text,at:new Date().toLocaleString()});
 const btn=(label,act,arg,cls,extra)=>`<button type="button" class="${cls||''}" data-a="${act}" data-v="${esc(arg??'')}" ${extra||''}>${label}</button>`;
 const total=()=>Object.entries(cart).reduce((s,[i,q])=>s+S.menu[i].price*q,0);
 const items=o=>o.items.map(i=>`${i.q} × ${esc(S.menu[i.i].name)}`).join(', ');
 const slug=s=>s.toLowerCase().replace(/ /g,'-');
-// The QR carries the whole order, so another phone can read it.
-const payload=o=>'CR2'+JSON.stringify([o.key,o.sid,o.pay,o.items.map(i=>[i.i,i.q])]);
+const payload=o=>'CR3'+o.key;
+
+function signOut(){token=null;session=null;tab=null;cart={};S={students:{},menu:[],orders:[],log:[]};store(KEY+'-token',null)}
+// Sends one action to the server and takes the fresh data it returns.
+async function api(action,data){
+ if(busy)return false;busy=true;
+ try{
+  const r=await fetch('/api',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,token,...data})});
+  const j=await r.json().catch(()=>({error:'The server did not answer. Check that the api folder is deployed.'}));
+  if(!r.ok){if(r.status===401)signOut();say(j.error||'Something went wrong.',1);return false}
+  if(j.token){token=j.token;store(KEY+'-token',token)}
+  session=j.who;S=j.state;say(j.message||'');return true;
+ }catch(e){say('No connection. Check your internet and try again.',1);return false}
+ finally{busy=false}
+}
 
 function authView(){
  const adm=loginAs==='admin', reg=signup&&!adm;
@@ -58,7 +61,7 @@ function myOrders(){
 const transferView=()=>`<form id="send"><h2>Send points</h2><label>Receiver's student ID<input id="to" required></label><label>Points<input id="amt" type="number" min="1" step="1" required></label><button class="primary">Send points</button></form>`;
 function history(all){
  const l=S.log.filter(x=>all||x.id===session);
- return `<div class="panel"><h2>Points history</h2>${l.length?l.map(x=>`<div class="row between"><span>${all?esc(x.id)+' · ':''}${esc(x.text)}<br><span class="muted">${esc(x.at)}</span></span><b>${x.delta>0?'+':''}${n(x.delta)}</b></div>`).join(''):'<p class="muted">Nothing yet.</p>'}</div>`;
+ return `<div class="panel"><h2>Points history</h2>${l.length?l.map(x=>`<div class="row between"><span>${all?esc(x.id)+' · ':''}${esc(x.text)}<br><span class="muted">${esc(new Date(x.at).toLocaleString())}</span></span><b>${x.delta>0?'+':''}${n(x.delta)}</b></div>`).join(''):'<p class="muted">Nothing yet.</p>'}</div>`;
 }
 function scanView(){
  const w=S.orders.filter(o=>o.status==='Waiting');
@@ -73,8 +76,7 @@ const menuView=()=>`<div class="panel"><h2>Menu availability</h2>${S.menu.map((m
 function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}const v=$('video');if(v)v.hidden=true}
 function render(){
  stopCam();
- const admin=session===ADMIN.user;
- if(session&&!admin&&!S.students[session])session=null;
+ const admin=session==='admin';
  const tabs=!session?[]:admin?['Dashboard','Scan','Menu']:['Order','My QR','Send points','History'];
  if(!tabs.includes(tab))tab=tabs[0];
  $('out').hidden=!session;
@@ -82,31 +84,18 @@ function render(){
  $('who').innerHTML=session&&!admin?`<div class="panel"><div class="row between"><span>${esc(S.students[session].name)} (${esc(session)})</span><span><span class="points">${n(S.students[session].points)}</span> points</span></div></div>`:admin?'<p><b>Administrator</b></p>':'';
  $('tabs').innerHTML=tabs.map(t=>btn(t,'tab',t,'',`aria-pressed="${tab===t}"`)).join('');
  $('view').innerHTML=!session?authView():{'Order':orderView,'My QR':myOrders,'Send points':transferView,'History':()=>history(false),'Scan':scanView,'Menu':menuView,'Dashboard':dashView}[tab]();
- $('msg').textContent=note;$('msg').className=bad?'err':'';
  document.body.classList.toggle('signed-in',!!session);
+ $('msg').textContent=note;$('msg').className=bad?'err':'';
  document.querySelectorAll('[data-qr]').forEach(el=>{if(window.QRCode)new QRCode(el,{text:el.dataset.qr,width:440,height:440,colorDark:'#000',colorLight:'#fff',correctLevel:QRCode.CorrectLevel.M});else el.textContent='QR library did not load. Use the manual code.'});
 }
-// Reads a scanned code; adds the order if this device has not seen it.
-function handle(text){
- text=text.trim();
- let o=S.orders.find(o=>o.key===text.toUpperCase());
- if(text.startsWith('CR2')){
-  try{
-   const [key,sid,pay,list]=JSON.parse(text.slice(3));
-   o=S.orders.find(o=>o.key===key);
-   if(!o){
-    if(!/^[A-Z0-9]{6,12}$/.test(key)||!['cash','points'].includes(pay)||!list.length||!list.every(([i,q])=>S.menu[i]&&Number.isInteger(q)&&q>0&&q<100))throw 0;
-    const st=S.students[sid];
-    if(!st){say(`Student ${sid} has no account on this device.`,1);return render()}
-    const t=list.reduce((s,[i,q])=>s+S.menu[i].price*q,0);
-    if(pay==='points'){if(st.points<t){say('This student does not have enough points on this device.',1);return render()}st.points-=t;log(sid,-t,'Paid order with points')}
-    o={no:S.next++,key,sid,pay,total:t,status:'Waiting',items:list.map(([i,q])=>({i,q}))};S.orders.unshift(o);save();
-   }
-  }catch(e){o=null}
- }
- if(!o){say('That code does not match any order.',1);return render()}
- if(o.status!=='Waiting'){say(`This QR was already used. Order #${o.no} is ${o.status.toLowerCase()}.`,1);return render()}
- say(`Found order #${o.no}. Check the bottle, then confirm below.`);render();$('o'+o.key).scrollIntoView();
+async function handle(text){
+ const key=text.trim().toUpperCase().replace(/^CR3/,'');
+ if(!await api('load'))return render();
+ const o=S.orders.find(o=>o.key===key);
+ if(!o)say('That code does not match any order.',1);
+ else if(o.status!=='Waiting')say(`This QR was already used. Order #${o.no} is ${o.status.toLowerCase()}.`,1);
+ else{say(`Found order #${o.no}. Check the bottle, then confirm below.`);render();$('o'+o.key).scrollIntoView();return}
+ render();
 }
 function decode(src,w,h){
  const s=Math.min(1,1000/Math.max(w,h)),c=document.createElement('canvas');c.width=w*s;c.height=h*s;
@@ -123,26 +112,23 @@ async function startCam(){
   (function loop(){if(stream!==s)return;const d=v.videoWidth&&decode(v,v.videoWidth,v.videoHeight);if(d){stopCam();handle(d)}else requestAnimationFrame(loop)})();
  }catch(e){say('Could not open the camera. Allow camera access, or use a photo.',1);render()}
 }
-document.addEventListener('click',e=>{
+document.addEventListener('click',async e=>{
  if(e.target.id==='theme'){const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;store(KEY+'-theme',t);e.target.textContent=t==='dark'?'Light mode':'Dark mode';return}
- if(e.target.id==='out'){session=null;tab=null;cart={};say('');store(KEY+'-session',null);return render()}
+ if(e.target.id==='out'){signOut();say('');return render()}
  const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,v=b.dataset.v;
  if(a==='cam')return startCam();
  if(a==='stop')return stopCam();
  say('');
  if(a==='mode')signup=!signup;
  if(a==='as'){loginAs=v;signup=false}
- if(a==='tab')tab=v;
+ if(a==='tab'){tab=v;render();await api('load')}
  if(a==='add'&&(cart[v]||0)<99)cart[v]=(cart[v]||0)+1;
  if(a==='sub'&&cart[v])cart[v]--;
- if(a==='toggle'){S.menu[v].on=!S.menu[v].on;delete cart[v]}
- if(a==='order'){const t=total(),st=S.students[session];if(!t||(v==='points'&&st.points<t))return;
-  const o={no:S.next++,sid:session,key:Math.random().toString(36).slice(2,10).toUpperCase().padEnd(8,'0'),pay:v,total:t,status:'Waiting',items:Object.entries(cart).filter(([,q])=>q).map(([i,q])=>({i:+i,q}))};
-  S.orders.unshift(o);if(v==='points'){st.points-=t;log(session,-t,`Paid order #${o.no}`)}cart={};tab='My QR';say(`Order #${o.no} placed.`)}
- const o=S.orders.find(o=>o.key===v&&o.status==='Waiting');
- if(a==='cancel'&&o){o.status='Cancelled';if(o.pay==='points'){S.students[o.sid].points+=o.total;log(o.sid,o.total,`Refund for order #${o.no}`)}say(`Order #${o.no} cancelled.`)}
- if(a==='confirm'&&o){o.earned=Number($('b'+v).value)*REWARD;o.status='Collected';if(o.earned){S.students[o.sid].points+=o.earned;log(o.sid,o.earned,`Own bottle, order #${o.no}`)}say(`Order #${o.no} handed over. ${n(o.earned)} points added.`)}
- save();render();
+ if(a==='toggle'){delete cart[v];await api('toggle',{name:S.menu[v].name})}
+ if(a==='order'){const list=Object.entries(cart).filter(([,q])=>q).map(([i,q])=>({i:+i,q}));if(await api('order',{pay:v,items:list})){cart={};tab='My QR'}}
+ if(a==='cancel')await api('cancel',{key:v});
+ if(a==='confirm')await api('confirm',{key:v,bottles:Number($('b'+v).value)});
+ render();
 });
 document.addEventListener('change',e=>{
  if(e.target.id!=='photo'||!e.target.files[0])return;
@@ -151,31 +137,18 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('submit',async e=>{
  e.preventDefault();const f=e.target.id;say('');
+ if(f==='scan')return handle($('qrin').value);
  if(f==='login'||f==='register'){
-  const raw=$('uid').value.trim(),pw=$('pw').value,id=raw.toUpperCase();
-  if(f==='register'){
-   const name=$('name').value.trim();
-   if(!/^STU-\d{3,8}$/.test(id))say('Use a student ID like STU-004.',1);
-   else if(S.students[id])say('That student ID already has an account.',1);
-   else if(!name)say('Enter your name.',1);
-   else{S.students[id]={name,points:0,pass:await hash(id,pw)};session=id;signup=false;save()}
-  }else if(loginAs==='admin'){if(raw.toLowerCase()===ADMIN.user&&pw===ADMIN.pass){session=ADMIN.user;tab='Dashboard'}else say('Wrong admin username or password.',1)}
-  else if(S.students[id]&&S.students[id].pass===await hash(id,pw))session=id;
-  else say('Wrong ID or password.',1);
-  if(session)store(KEY+'-session',session);
-  return render();
+  if(await api(f,{uid:$('uid').value,pw:$('pw').value,name:$('name')?.value,as:loginAs})){signup=false;tab=null;render()}
+  else{$('msg').textContent=note;$('msg').className='err'}
+  return;
  }
- if(f==='send'){const to=$('to').value.trim().toUpperCase(),amt=Number($('amt').value),me=S.students[session];
-  if(!S.students[to])say('No student with that ID.',1);
-  else if(to===session)say("Enter another student's ID.",1);
-  else if(!Number.isInteger(amt)||amt<1)say('Enter a whole number of points.',1);
-  else if(amt>me.points)say('You do not have that many points.',1);
-  else{me.points-=amt;S.students[to].points+=amt;log(session,-amt,`Sent to ${to}`);log(to,amt,`Received from ${session}`);say(`Sent ${n(amt)} points to ${S.students[to].name}.`);save()}
-  return render();
- }
- if(f==='scan')handle($('qrin').value);
+ if(f==='send'){await api('send',{to:$('to').value,amount:Number($('amt').value)});render()}
 });
+// Keeps the staff dashboard current while orders come in.
+setInterval(async()=>{if(session==='admin'&&tab==='Dashboard'&&!document.hidden&&await api('load'))if(tab==='Dashboard')render()},10000);
 (async()=>{
  document.documentElement.dataset.theme=store(KEY+'-theme')||'light';
- S=store(KEY)||await seed();save();render();
+ render();
+ if(token){await api('load');render()}
 })();
