@@ -11,6 +11,18 @@ const total=()=>Object.entries(cart).reduce((s,[i,q])=>s+S.menu[i].price*q,0);
 const items=o=>o.items.map(i=>`${i.q} × ${esc(S.menu[i.i].name)}`).join(', ');
 const slug=s=>s.toLowerCase().replace(/ /g,'-');
 const payload=o=>'CR3'+o.key;
+const picture=m=>`<img src="${esc(m.img||'img/'+slug(m.name)+'.svg')}" alt="${esc(m.name)}" style="object-fit:cover">`;
+// Crops a chosen photo to 4:3 and shrinks it before upload.
+async function shrink(file){
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();img.src=url;await img.decode();
+  const c=document.createElement('canvas');c.width=480;c.height=360;
+  const k=Math.max(480/img.width,360/img.height),x=c.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,480,360);x.drawImage(img,(480-img.width*k)/2,(360-img.height*k)/2,img.width*k,img.height*k);
+  return c.toDataURL('image/jpeg',0.8);
+ }finally{URL.revokeObjectURL(url)}
+}
 
 function signOut(){token=null;session=null;tab=null;cart={};S={students:{},menu:[],orders:[],log:[]};store(KEY+'-token',null)}
 // Sends one action to the server and takes the fresh data it returns.
@@ -47,7 +59,7 @@ function dashView(){
  <div class="panel"><h2>Students</h2>${Object.entries(S.students).map(([id,v])=>`<div class="row between line"><span>${esc(v.name)}<br><span class="muted">${esc(id)}</span></span><b>${n(v.points)} points</b></div>`).join('')}</div>`+history(true);
 }
 function orderView(){
- const card=(m,i)=>`<div class="panel food"><img src="img/${slug(m.name)}.svg" alt="${esc(m.name)}"><div><h3>${esc(m.name)}</h3><p>${n(m.price)} MMK</p>${m.on?`<div class="row">${btn('−','sub',i,'',`aria-label="Remove one ${esc(m.name)}"`)}<span>${cart[i]||0}</span>${btn('+','add',i,'',`aria-label="Add one ${esc(m.name)}"`)}</div>`:'<p class="muted">Sold out</p>'}</div></div>`;
+ const card=(m,i)=>`<div class="panel food">${picture(m)}<div><h3>${esc(m.name)}</h3><p>${n(m.price)} MMK</p>${m.on?`<div class="row">${btn('−','sub',i,'',`aria-label="Remove one ${esc(m.name)}"`)}<span>${cart[i]||0}</span>${btn('+','add',i,'',`aria-label="Add one ${esc(m.name)}"`)}</div>`:'<p class="muted">Sold out</p>'}</div></div>`;
  const group=d=>`<h2>${d?'Drinks':'Snacks'}</h2><div class="grid">${S.menu.map((m,i)=>m.drink===d?card(m,i):'').join('')}</div>`;
  const t=total();
  return group(false)+group(true)+`<div class="panel"><h2>Total ${n(t)} MMK</h2><p class="muted">Bring your own bottle to earn ${REWARD} points per drink.</p>
@@ -71,8 +83,16 @@ function scanView(){
  (w.length?w.map(o=>{const d=o.items.reduce((s,i)=>s+(S.menu[i.i].drink?i.q:0),0);return `<div class="panel" id="o${o.key}"><h3>#${o.no} · ${esc(S.students[o.sid].name)} (${esc(o.sid)})</h3><p>${items(o)}<br>${o.pay==='points'?'Paid with points':`Collect ${n(o.total)} MMK`}</p>
  <label>Drinks served in own bottle <select id="b${o.key}">${Array.from({length:d+1},(_,i)=>`<option>${i}</option>`).join('')}</select></label><div>${btn('Confirm and hand over','confirm',o.key,'primary')}</div></div>`}).join(''):'<div class="panel"><p>No waiting orders.</p></div>');
 }
-const menuView=()=>`<div class="panel"><h2>Menu availability</h2>${S.menu.map((m,i)=>`<div class="row between"><span>${esc(m.name)} · ${n(m.price)} MMK</span>${btn(m.on?'Mark sold out':'Mark available','toggle',i)}</div>`).join('')}</div>`;
-
+function menuView(){
+ const card=(m,i)=>`<div class="panel food">${picture(m)}<div><h3>${esc(m.name)}</h3><p>${n(m.price)} MMK · ${m.drink?'Drink':'Snack'}</p><p class="muted">${m.on?'Available':'Sold out'}</p>${btn(m.on?'Mark sold out':'Mark available','toggle',i)}<label class="muted">Change photo<input type="file" accept="image/*" data-photo="${i}" style="width:100%"></label></div></div>`;
+ return `<form id="additem" class="panel"><h2>Add menu item</h2>
+ <label>Item name<input id="iname" required maxlength="40"></label>
+ <label>Price (MMK)<input id="iprice" type="number" min="1" step="1" required></label>
+ <label>Type<br><select id="itype" style="width:100%"><option value="snack">Snack</option><option value="drink">Drink</option></select></label>
+ <label>Photo<input id="newimg" type="file" accept="image/*" required></label>
+ <button class="primary">Add item</button></form>
+ <h2>Current menu</h2><div class="grid">${S.menu.map(card).join('')}</div>`;
+}
 function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}const v=$('video');if(v)v.hidden=true}
 function render(){
  stopCam();
@@ -130,7 +150,14 @@ document.addEventListener('click',async e=>{
  if(a==='confirm')await api('confirm',{key:v,bottles:Number($('b'+v).value)});
  render();
 });
-document.addEventListener('change',e=>{
+const showMsg=()=>{$('msg').textContent=note;$('msg').className=bad?'err':'';$('msg').scrollIntoView({block:'nearest'})};
+document.addEventListener('change',async e=>{
+ const i=e.target.dataset.photo;
+ if(i!==undefined&&e.target.files[0]){
+  try{if(await api('setImage',{name:S.menu[i].name,image:await shrink(e.target.files[0])}))render();showMsg()}
+  catch(x){say('That file could not be read. Choose a JPG or PNG photo.',1);showMsg()}
+  return;
+ }
  if(e.target.id!=='photo'||!e.target.files[0])return;
  const img=new Image();img.onload=()=>{const d=window.jsQR&&decode(img,img.width,img.height);URL.revokeObjectURL(img.src);if(d)handle(d);else{say('No QR code found in that photo. Try a closer, sharper one.',1);render()}};
  img.src=URL.createObjectURL(e.target.files[0]);
@@ -142,6 +169,11 @@ document.addEventListener('submit',async e=>{
   if(await api(f,{uid:$('uid').value,pw:$('pw').value,name:$('name')?.value,as:loginAs})){signup=false;tab=null;render()}
   else{$('msg').textContent=note;$('msg').className='err'}
   return;
+ }
+ if(f==='additem'){
+  let image;try{image=await shrink($('newimg').files[0])}catch(x){say('That file could not be read. Choose a JPG or PNG photo.',1);return showMsg()}
+  if(await api('addItem',{name:$('iname').value,price:Number($('iprice').value),drink:$('itype').value==='drink',image}))render();
+  return showMsg();
  }
  if(f==='send'){await api('send',{to:$('to').value,amount:Number($('amt').value)});render()}
 });
